@@ -368,17 +368,18 @@ impl Sender {
     }
 
     /// Register the given task waker so the dispatcher will be notified
-    /// when the application first polls the body. This uses the internal
-    /// `want_rx` watch receiver to register the waker (via `load`).
-    ///
-    /// This is used when creating a channel for `Expect: 100-continue`
-    /// so that a quick poll of the returned `Incoming` by user code will
-    /// wake the dispatcher and allow the automatic 100 Continue to be
-    /// sent immediately.
+    /// when the application first polls the body. This registers both the
+    /// normal receiver waker (so Sender::poll_ready can see the state) and
+    /// also registers the dispatch-specific waker which will be directly
+    /// woken by the Sender's corresponding `send` call.
     pub(crate) fn register_waker(&mut self, cx: &mut Context<'_>) {
-        // `load` registers the current task waker with the underlying
-        // watch implementation.
+        // Register the receiver-side waker as before.
         let _ = self.want_rx.load(cx);
+        // Also register the dispatch-specific waker stored in the watch
+        // Shared state so that the application-side `want_tx.send` can
+        // directly wake the dispatcher without depending on receiver::load
+        // being called first.
+        self.want_rx.register_dispatch_waker(cx.waker());
     }
 
     #[cfg(test)]
