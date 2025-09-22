@@ -285,8 +285,18 @@ where
                 let body = match body_len {
                     DecodedLength::ZERO => IncomingBody::empty(),
                     other => {
-                        let (tx, rx) =
+                        let (mut tx, rx) =
                             IncomingBody::new_channel(other, wants.contains(Wants::EXPECT));
+
+                        // If the body channel was created with the `wanter` flag set
+                        // (i.e. the request had `Expect: 100-continue`), register
+                        // the dispatcher's waker now so that a quick poll of the
+                        // returned `Incoming` by application code will wake the
+                        // dispatcher and allow automatic 100 Continue injection.
+                        if wants.contains(Wants::EXPECT) {
+                            tx.register_waker(cx);
+                        }
+
                         self.body_tx = Some(tx);
                         rx
                     }
